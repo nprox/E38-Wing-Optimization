@@ -1,0 +1,9 @@
+/runs/
+/weights/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+.env
+.pytest_cache/
+AML_Wing*.ipynb
