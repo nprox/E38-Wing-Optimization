@@ -6,7 +6,7 @@ The objective is to minimize drag with a thresholded lift of 39.24N at 10 m/s.
 
 
 The actor body concats standard ReLU and thresholded absolute ReLU activations through fully connected layers.
-The actor head uses with seven independent instances of AbsSoft: tanh(x)softmax(|x|/w); with parameter w>0 instantiated at $\sqrt{n}$.
+The actor head uses with seven independent instances of AbsSoft: $\text{tanh}(x)\cdot\text{softmax}\left(\frac{|x|}{w}\right)$; with parameter w>0 instantiated at $\sqrt{n}$.
 The heads adjust the airfoil, chord, curvature, thickness, local incidence, angle of attack, and projected half-span. 
 
 
