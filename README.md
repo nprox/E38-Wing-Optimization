@@ -68,4 +68,4 @@ python3 train.py evaluate test01 \
     --ranks 4
 ```
 
-Training checkpoints, model weights, and simulation results are stored in `../runs/` under the specified experiment nam.
+Training checkpoints, model weights, and simulation results are stored in `../runs/` under the run name in the repo's parent folder.
