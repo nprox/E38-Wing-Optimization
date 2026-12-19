@@ -22,7 +22,7 @@ def arguments(argv=None):
     sub=p.add_subparsers(dest='mode',required=True)
     for mode in ('start','resume','status','evaluate'):
         c=sub.add_parser(mode)
-        c.add_argument('name',help='Unique run name under runs/')
+        c.add_argument('name',help='Unique run name under ../runs/ beside the repository')
         if mode=='status':continue
         c.add_argument('--ranks',type=positive,help='MPI ranks per wing (default 4)')
         if mode=='evaluate':
@@ -35,7 +35,8 @@ def arguments(argv=None):
         limit.add_argument('--forever',action='store_true')
         if mode=='start':
             c.add_argument('--seed',type=int,default=1212)
-            c.add_argument('--design',choices=[n for n in designs if n!='s00265'])
+            c.add_argument('--design',choices=[n for n in designs if n!='s00265']+['recent'],
+                           help='Use one saved wing or the recent archive as starting parents')
             w=c.add_mutually_exclusive_group()
             w.add_argument('--weights',type=Path,help='Load the actor and twin critics from a compatible export')
             w.add_argument('--scratch',action='store_true',help='Initialize new networks (default)')
@@ -101,10 +102,13 @@ def summary(state):
 def initialize(a,model):
     if a.weights is not None:checkpoint.load_weights(model,a.weights)
     seeds={}
-    for k in ([a.design] if a.design else ['TD3_10548','TD3_1324','Trial_2272']):
+    names=[a.design] if a.design else ['TD3_10548','TD3_1324','Trial_2272']
+    for k in names:
+        if k=='recent':continue
         validate(designs[k])
         seeds[k]=inputs(designs[k],*loads[k]).tolist()
-    return dict(name=a.name,seed=a.seed,seeds=seeds,weights=str(a.weights) if a.weights is not None else None,
+    return dict(name=a.name,seed=a.seed,seeds=seeds,recent=a.design=='recent',
+                weights=str(a.weights) if a.weights is not None else None,
                 step=0,count=0,goal=None if a.forever else a.trials or 1,
                 ranks=a.ranks or 4,workers=a.workers or 1,pending=[],best=None,failures=0,
                 counts=dict(done=0,screened=0,failed=0))
@@ -119,6 +123,7 @@ def train(folder,a):
         check_tools(state['workers'],state['ranks'])
         folder.mkdir(parents=True)
         (folder/'trials').mkdir()
+        if state['recent']:shutil.copyfile(here/'data/recent.npz',folder/'recent.npz')
     else:
         state=checkpoint.restore(folder,model,rng)
         if a.forever:state['goal']=None
@@ -183,7 +188,7 @@ def train(folder,a):
 
 def main(argv=None):
     a=arguments(argv)
-    folder=here/'runs'/a.name
+    folder=here.parent/'runs'/a.name
     if a.mode=='status' and (folder/'result.json').exists():
         print((folder/'result.json').read_text())
         return

@@ -19,6 +19,11 @@ class replay:
         self.moved=[]
         for k,s in state['seeds'].items():
             self.obs[k]=np.asarray(s,dtype='f')
+        if state.get('recent'):
+            with np.load(folder/'recent.npz') as archive:
+                for i,g,force in zip(archive['index'],archive['g'],archive['loads'],strict=True):
+                    validate(g)
+                    self.obs[f'archive_{i}']=inputs(g,*force)
         for i in range(1,state['count']+1):
             record=json.loads(result_file(folder,i).read_text())
             if record['id']!=i:raise ValueError(f'Bad trial {i}')

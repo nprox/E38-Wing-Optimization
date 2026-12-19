@@ -15,15 +15,24 @@ torch.set_num_threads(1)
 class Wing(unittest.TestCase):
     def test_archive(self):
         with gzip.open(train.here/'data/trials.csv.gz','rt') as f:rows=list(csv.DictReader(f))
-        self.assertEqual(len(rows),6436)
+        self.assertEqual(len(rows),8552)
         self.assertEqual(len({r['index'] for r in rows}),len(rows))
         eligible=[r for r in rows if r['event']=='done' and float(r['lift_n'])>=39.24]
         best=min(eligible,key=lambda r:float(r['drag_n']))
-        self.assertEqual((len(eligible),best['step']),(1796,'10548'))
-        np.testing.assert_allclose([float(best[k]) for k in ('lift_n','drag_n')],loads['TD3_10548'])
+        self.assertEqual((len(eligible),best['step']),(2019,'18308'))
+        np.testing.assert_allclose([float(best[k]) for k in ('lift_n','drag_n')],loads['TD3_18308'])
+        done={int(r['index']):r for r in rows if r['event']=='done'}
+        with np.load(train.here/'data/recent.npz') as z:
+            ids,g,force=z['index'],z['g'],z['loads']
+        self.assertEqual(len(ids),5350)
+        self.assertEqual(set(ids),set(done))
+        self.assertEqual(g.shape,(len(ids),152))
+        np.testing.assert_array_equal(force,[[float(done[i][k]) for k in ('lift_n','drag_n')] for i in ids])
+        np.testing.assert_allclose(2*g[:,-1],[float(done[i]['span_m']) for i in ids],atol=1e-6)
+        np.testing.assert_array_equal(g[ids==int(best['index'])][0],designs['TD3_18308'])
 
     def test_names(self):
-        with tempfile.TemporaryDirectory() as tmp,patch.object(train,'here',Path(tmp)),patch.object(train,'check_tools'):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(train,'here',Path(tmp)/'repo'),patch.object(train,'check_tools'):
             with self.assertRaisesRegex(SystemExit,'No training checkpoint'):
                 train.main(['resume','wing01'])
             with patch.object(train,'evaluate_design',side_effect=RuntimeError('test failure')):
@@ -36,6 +45,30 @@ class Wing(unittest.TestCase):
                 attempt.assert_not_called()
             state=checkpoint.read(Path(tmp)/'runs/wing01')['run']
             self.assertEqual((state['name'],state['count'],state['counts']['failed']),('wing01',1,1))
+            with patch.object(train,'evaluate_design',return_value=dict(lift_n=40.,drag_n=5.)):
+                train.main(['evaluate','eval01','--design','TD3_18308'])
+                train.main(['status','eval01'])
+            self.assertTrue((Path(tmp)/'runs/eval01/result.json').is_file())
+            self.assertFalse((train.here/'runs').exists())
+
+    def test_recent(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(train,'check_tools'):
+            folder=Path(tmp)/'seeded'
+            a=train.arguments(['start','seeded','--design','recent'])
+            def screen(path,g,**kw):
+                path.mkdir(parents=True)
+                (path/'forces.csv').write_text('iteration,CD,CL\n')
+                return dict(case=str(path),screened=True)
+            with patch.object(train,'evaluate_design',screen):
+                train.train(folder,a)
+            state=checkpoint.read(folder)['run']
+            self.assertEqual(state['step'],0)
+            self.assertEqual((folder/'recent.npz').read_bytes(),(train.here/'data/recent.npz').read_bytes())
+            with patch.object(train,'here',Path(tmp)/'empty'):
+                pool=train.replay(folder,state)
+            self.assertEqual((len(pool.obs),len(pool.edges)),(5350,0))
+            np.testing.assert_array_equal(pool.obs['archive_1797540699190281'],
+                                          inputs(designs['TD3_18308'],*loads['TD3_18308']))
 
     def test_geometry(self):
         for k,g in designs.items():
@@ -62,8 +95,8 @@ class Wing(unittest.TestCase):
         actor,q1,q2=model.net
         s=torch.tensor(np.stack([inputs(designs[k],*loads[k]) for k in designs]))
         a=actor(s)
-        self.assertEqual(tuple(s.shape),(4,155))
-        self.assertEqual(tuple(a.shape),(4,152))
+        self.assertEqual(tuple(s.shape),(len(designs),155))
+        self.assertEqual(tuple(a.shape),(len(designs),152))
         self.assertEqual([l.layer.out_features for l in actor.body],[250,250,150])
         self.assertTrue(all(isinstance(l,catlayer) for l in actor.body))
         groups=actor.unpack_action(a)
@@ -81,7 +114,7 @@ class Wing(unittest.TestCase):
         for net in (q1,q2):
             self.assertEqual(net.net[0].layer.in_features,307)
             q=net(s,a)
-            self.assertEqual(tuple(q.shape),(4,1))
+            self.assertEqual(tuple(q.shape),(len(designs),1))
             self.assertTrue(torch.isfinite(q).all() and (q<=ceiling(s)).all())
             b=a.detach().clone()
             b[:,-1]=-.95
